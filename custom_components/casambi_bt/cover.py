@@ -42,7 +42,7 @@ def _safe_set_state_from_bytes(self: Unit, value: bytes) -> None:
 
 
 if not getattr(Unit.setStateFromBytes, "_casambi_illumy_patched", False):
-    _safe_set_state_from_bytes._casambi_illumy_patched = True  # type: ignore[attr-defined]
+    _safe_set_state_from_bytes._casambi_illumy_patched = True  # type: ignore[attr-defined]  # noqa: SLF001
     Unit.setStateFromBytes = _safe_set_state_from_bytes  # type: ignore[method-assign]
 
 # Second library workaround (Illumy DNS dakramen). A light command with a
@@ -75,7 +75,7 @@ def _slider_preserving_get_state_as_bytes(self: Unit, state: UnitState) -> bytes
 
 
 if not getattr(Unit.getStateAsBytes, "_casambi_illumy_patched", False):
-    _slider_preserving_get_state_as_bytes._casambi_illumy_patched = True  # type: ignore[attr-defined]
+    _slider_preserving_get_state_as_bytes._casambi_illumy_patched = True  # type: ignore[attr-defined]  # noqa: SLF001
     Unit.getStateAsBytes = _slider_preserving_get_state_as_bytes  # type: ignore[method-assign]
 
 # Controls that indicate a light fixture rather than a motor-driven blind.
