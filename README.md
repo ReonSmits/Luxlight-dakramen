@@ -183,10 +183,8 @@ When `casambi-bt-skk` handles more than one slider per device and sliders longer
 * The integration uses `via_device`, which gives a warning in the log and stops working in Home Assistant 2027.8. Before that release it has to be changed to `via_device_id`, or taken over from the original once it is fixed there.
 * The entity names *Plissé*, *Zonwering* and the names of the direction settings are fixed in the code and are not translated.
 
-## Credits and licence
+## Credits
 
-This integration builds on the work of [lkempf/casambi-bt-hass](https://github.com/lkempf/casambi-bt-hass) and the forks by rankjie and Superkikim. The Casambi library is [lkempf/casambi-bt](https://github.com/lkempf/casambi-bt) (Apache-2.0), in the `casambi-bt-skk` variant.
-
-The original integration repositories do not contain a licence file. Without a licence, the authors keep all rights to their code. Ask the authors for permission before distributing this integration to others or using it commercially.
+This integration builds on [lkempf/casambi-bt-hass](https://github.com/lkempf/casambi-bt-hass) and the forks by rankjie and Superkikim, and uses the Casambi library [lkempf/casambi-bt](https://github.com/lkempf/casambi-bt) in the `casambi-bt-skk` variant.
 
 This project is not affiliated with Casambi.
