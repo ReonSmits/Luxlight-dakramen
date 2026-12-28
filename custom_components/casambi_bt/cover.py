@@ -14,7 +14,8 @@ from homeassistant.components.cover import (
     CoverEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import CasambiApi
@@ -110,15 +111,34 @@ def _is_cover_unit(unit: Unit) -> bool:
 _SLIDER_NAMES: Final = ("Plissé", "Zonwering")
 
 # Direction of the screens. Home Assistant expects position 100 = open and
-# 0 = closed. On the Illumy DNS the slider maximum is physically CLOSED, so the
-# position is reversed by default. The screens listed here are wired the other
-# way round from the factory (slider maximum = physically open) and are not
-# reversed. Key: (unit UUID in upper case, slider index; 0 = plissé, 1 = zonwering).
-_SLIDER_MAX_IS_OPEN: Final[frozenset[tuple[str, int]]] = frozenset(
-    {
-        ("1EBC7B8A-79BA-449C-B652-15D22D16597F", 1),  # sunscreen wired in reverse
-    }
-)
+# 0 = closed. On the Illumy DNS the slider maximum is normally physically
+# CLOSED, so the position is reversed by default. A screen that is wired the
+# other way round (slider maximum = physically open) is not reversed. Those
+# screens are stored in the options of the config entry under this key, as a
+# list of slider keys, and are set with the switch in illumy_controls.py.
+CONF_SLIDER_MAX_IS_OPEN: Final = "slider_max_is_open"
+
+
+def slider_key(unit: Unit, index: int) -> str:
+    """Return the key of one slider (0 = plissé, 1 = zonwering) of a unit."""
+    return f"{str(unit.uuid).upper()}-{index}"
+
+
+def slider_direction_signal(entry_id: str) -> str:
+    """Return the dispatcher signal sent when a slider direction changes."""
+    return f"{DOMAIN}_slider_direction_{entry_id}"
+
+
+def slider_names(unit: Unit) -> list[tuple[int, UnitControl, str]]:
+    """Return (index, control, name) for every slider cover of a unit."""
+    return [
+        (
+            index,
+            ctrl,
+            _SLIDER_NAMES[index] if index < len(_SLIDER_NAMES) else f"Slider {index + 1}",
+        )
+        for index, ctrl in enumerate(_slider_controls(unit))
+    ]
 
 
 def _slider_controls(unit: Unit) -> list[UnitControl]:
@@ -184,8 +204,7 @@ async def async_setup_entry(
     for unit in casa_api.get_units():
         if _is_cover_unit(unit):
             continue
-        for index, ctrl in enumerate(_slider_controls(unit)):
-            name = _SLIDER_NAMES[index] if index < len(_SLIDER_NAMES) else f"Slider {index + 1}"
+        for index, ctrl, name in slider_names(unit):
             cover_entities.append(CasambiSliderCover(casa_api, unit, ctrl, index, name))
 
     _LOGGER.info("Creating %d cover entities", len(cover_entities))
@@ -250,8 +269,8 @@ class CasambiSliderCover(CasambiUnitEntity, CoverEntity):
 
     Position follows the Home Assistant convention for every screen:
     100 = physically open, 0 = physically closed. The slider value is scaled
-    linearly to 0-100 and reversed, except for the screens listed in
-    _SLIDER_MAX_IS_OPEN.
+    linearly to 0-100 and reversed, except for screens marked as wired in
+    reverse (see CONF_SLIDER_MAX_IS_OPEN).
     """
 
     def __init__(
@@ -269,13 +288,34 @@ class CasambiSliderCover(CasambiUnitEntity, CoverEntity):
         super().__init__(api, desc, unit)
         self._ctrl = ctrl
         self._max = (1 << ctrl.length) - 1
-        self._reversed = (str(unit.uuid).upper(), index) not in _SLIDER_MAX_IS_OPEN
+        self._key = slider_key(unit, index)
         self._attr_device_class = CoverDeviceClass.BLIND
         self._attr_supported_features = (
             CoverEntityFeature.OPEN
             | CoverEntityFeature.CLOSE
             | CoverEntityFeature.SET_POSITION
         )
+
+    @property
+    def _reversed(self) -> bool:
+        """Return True when the slider maximum is physically closed (the default)."""
+        options = self._api.conf_entry.options
+        return self._key not in options.get(CONF_SLIDER_MAX_IS_OPEN, [])
+
+    async def async_added_to_hass(self) -> None:
+        """Follow changes of the direction setting."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                slider_direction_signal(self._api.conf_entry.entry_id),
+                self._direction_changed,
+            )
+        )
+
+    @callback
+    def _direction_changed(self) -> None:
+        self.async_write_ha_state()
 
     @property
     def current_cover_position(self) -> int | None:
