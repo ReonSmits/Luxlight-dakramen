@@ -23,7 +23,7 @@ from .entities import CasambiUnitEntity, TypedEntityDescription
 
 _LOGGER = logging.getLogger(__name__)
 
-# ── Library workaround (Illumy DNS dakramen) ──────────────────────────────────
+# ── Library workaround (Illumy DNS skylights) ──────────────────────────────────
 # casambi-bt-skk parses SLIDER controls as `cInt << (8 - length)`. The Illumy
 # DNS has SLIDER controls wider than 8 bits, so that shift is negative and
 # setStateFromBytes() raises "ValueError: negative shift count". That happens
@@ -45,7 +45,7 @@ if not getattr(Unit.setStateFromBytes, "_casambi_illumy_patched", False):
     _safe_set_state_from_bytes._casambi_illumy_patched = True  # type: ignore[attr-defined]  # noqa: SLF001
     Unit.setStateFromBytes = _safe_set_state_from_bytes  # type: ignore[method-assign]
 
-# Second library workaround (Illumy DNS dakramen). A light command with a
+# Second library workaround (Illumy DNS skylights). A light command with a
 # brightness or colour temperature is sent as a full SetState packet, built by
 # Unit.getStateAsBytes(). The library keeps only one slider value per unit and,
 # because of the parse error above, that value is never set. Both SLIDER
@@ -116,7 +116,7 @@ _SLIDER_NAMES: Final = ("Plissé", "Zonwering")
 # reversed. Key: (unit UUID in upper case, slider index; 0 = plissé, 1 = zonwering).
 _SLIDER_MAX_IS_OPEN: Final[frozenset[tuple[str, int]]] = frozenset(
     {
-        ("1EBC7B8A-79BA-449C-B652-15D22D16597F", 1),  # keuken, zonwering
+        ("1EBC7B8A-79BA-449C-B652-15D22D16597F", 1),  # sunscreen wired in reverse
     }
 )
 
@@ -179,7 +179,7 @@ async def async_setup_entry(
         if _is_cover_unit(unit)
     ]
 
-    # Illumy DNS dakramen: every SLIDER control is a separate cover
+    # Illumy DNS skylights: every SLIDER control is a separate cover
     # (index 0 = Plissé, index 1 = Zonwering).
     for unit in casa_api.get_units():
         if _is_cover_unit(unit):
