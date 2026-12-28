@@ -27,7 +27,7 @@ Two things happened at the same time.
 ### Tested
 
 * The new code was tested with the real library `casambi-bt-skk==0.4.0b5.post2` and a simulated skylight, with sliders of both 8 and 16 bits. There was no crash, the positions were read correctly, and moving one screen left the other screen and the lighting untouched.
-* Installed at the installation on 9 November. After the restart and a reload of the hall, all six entities were reachable again.
+* Installed on the real installation on 9 November. After the restart and a reload of the hall, all six entities were reachable again.
 * The changes of 28 December were tested the same way, with sliders of 8, 12 and 16 bits. A brightness or colour temperature command left both sliders unchanged, where the unpatched library wrote 0 to both. Open and close moved each screen to the physically correct end for the kitchen and for the hall. A device without sliders gets exactly the same packet as before. Not yet tested on the real skylights.
 * The extra line in `__init__.py` and installing via HACS from this repository have not yet been tested on a real installation. After the next restart both skylights should be reachable straight away, without a reload. That will confirm it.
 
@@ -95,7 +95,7 @@ If a screen is ever replaced and moves the wrong way, add it to or remove it fro
 ### Files
 
 ```
-HACSdakramen/
+Luxlight-dakramen/
 ├── custom_components/casambi_bt/
 │   ├── __init__.py        start of the integration, changed: one line at the bottom
 │   ├── cover.py           covers, changed: library patch and covers for the Illumy
@@ -131,10 +131,10 @@ git diff b4ab686 HEAD -- custom_components hacs.json
 
 ### Switching from the Superkikim version
 
-This is the situation at the installation. Connections, devices and entities stay in place. Only the code is replaced.
+This is the situation of the installation this was made for. Connections, devices and entities stay in place. Only the code is replaced.
 
 1. Open HACS and look up *Casambi Bluetooth (Superkikim fork)*. Choose remove from the three dot menu. Do not remove the integration under Settings, Devices and services. That would delete the connections and devices.
-2. In HACS, open the three dot menu at the top right and choose *Custom repositories*. Enter `https://github.com/ReonSmits/HACSdakramen`, choose type *Integration* and click add.
+2. In HACS, open the three dot menu at the top right and choose *Custom repositories*. Enter `https://github.com/ReonSmits/Luxlight-dakramen`, choose type *Integration* and click add.
 3. Look up *Casambi Bluetooth (dakramen)* in HACS and click download.
 4. Restart Home Assistant via Settings, System, the power menu.
 5. Check that everything works, see below.
@@ -143,7 +143,7 @@ This is the situation at the installation. Connections, devices and entities sta
 
 1. Do steps 2 to 4 above.
 2. Go to Settings, Devices and services. Usually the skylights are already listed as discovered. Otherwise add the integration *Casambi Bluetooth (dakramen)* yourself.
-3. Add both networks, each with its own password. `Smits5511` is the kitchen at address `xx:xx:xx:xx:xx:xx`. `Smits5511+` is the hall at address `xx:xx:xx:xx:xx:xx`. This needs internet once.
+3. Add both networks, each with its own password. `Smits5511` is the kitchen and `Smits5511+` is the hall. This needs internet once.
 4. Put the kitchen device in the Keuken area and the hall device in the Hal area.
 5. Rename the entities to the names in the table below. Home Assistant makes up names such as `cover.illumy_dns_plisse_2`, which the automations do not know.
 6. Restore the automations from a backup. They are not in this repository.
@@ -175,7 +175,6 @@ Finally, close the hall sunscreen and the kitchen sunscreen in Home Assistant. B
 | | Kitchen | Hall |
 |---|---|---|
 | Casambi network | `Smits5511` | `Smits5511+` |
-| Bluetooth address | `xx:xx:xx:xx:xx:xx` | `xx:xx:xx:xx:xx:xx` |
 | Config entry | `01M0NHRC8DX66JGR82C62HVHXQ` | `01M0NNCMXVE6M8QP6C69G1PYHW` |
 | Network ID | `BUPYNsWwwnIXV8uQeITsDdl6Quh4m6q3` | `Y00W32ihv2s5dtrvVVnnfqhzrztFdT0L` |
 | Device UUID | `1EBC7B8A-79BA-449C-B652-15D22D16597F` | `857AEF8A-28AD-49E8-A7DC-BD57FED495E0` |
@@ -210,8 +209,8 @@ The local version that ran until 3 November is not in this repository. HACS over
 ### Taking over improvements from Superkikim
 
 ```bash
-git clone https://github.com/ReonSmits/HACSdakramen
-cd HACSdakramen
+git clone https://github.com/ReonSmits/Luxlight-dakramen
+cd Luxlight-dakramen
 git remote add upstream https://github.com/Superkikim/casambi-bt-hass
 git fetch upstream
 git merge upstream/main

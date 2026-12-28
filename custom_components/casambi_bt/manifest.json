@@ -16,7 +16,7 @@
   "codeowners": ["@ReonSmits"],
   "config_flow": true,
   "dependencies": ["bluetooth_adapters"],
-  "documentation": "https://github.com/ReonSmits/HACSdakramen",
+  "documentation": "https://github.com/ReonSmits/Luxlight-dakramen",
   "integration_type": "hub",
   "iot_class": "local_push",
   "loggers": ["custom_components.casambi_bt", "CasambiBt"],
