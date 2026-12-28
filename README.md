@@ -20,12 +20,15 @@ Two things happened at the same time.
 * **Covers restored.** Code was added to `cover.py` that turns each slider of the Illumy into a cover. The first one becomes the blind, the second one the sunscreen. The covers get the same unique ID as before. Home Assistant therefore recognises them as the old entities, and names, areas and automations keep working.
 * **Crash caught.** At the top of `cover.py` there is a small patch to the library. It catches the error so the skylight still comes online. The integration reads the slider positions itself, in a way that does work.
 * **Patch loaded early.** At the bottom of `__init__.py` there is one extra line that loads `cover.py` as soon as the integration starts. After the first restart the kitchen worked but the hall did not. The hall network connected within 0.2 seconds of starting, before the patch was active. Its first status message still crashed, and the hall stayed offline until it was reloaded by hand. With this line the patch is active before any connection is made.
+* **Light commands leave the screens alone (28 December 2026).** Setting a brightness or colour temperature made the blind and the sunscreen of that skylight jump to position 0. The library sends such a command as one packet with the complete status of the device, and it filled both sliders with their default value 0. A second small patch at the top of `cover.py` copies the slider bits from the last known status into that packet. Switching on without a brightness and switching off were never affected, they use a different command.
+* **Every screen the right way round (28 December 2026).** All four covers now follow the Home Assistant convention: position 100 is physically open, position 0 is physically closed. Before this change three of the four were shown the wrong way round. See the direction of the screens below.
 * **Own name.** In `manifest.json` and `hacs.json` the integration is now called *Casambi Bluetooth (dakramen)*, with this repository as its documentation. The internal name `casambi_bt` was deliberately kept. Otherwise Home Assistant would see it as a new integration, and all connections and entities would be lost.
 
 ### Tested
 
 * The new code was tested with the real library `casambi-bt-skk==0.4.0b5.post2` and a simulated skylight, with sliders of both 8 and 16 bits. There was no crash, the positions were read correctly, and moving one screen left the other screen and the lighting untouched.
 * Installed at the installation on 9 November. After the restart and a reload of the hall, all six entities were reachable again.
+* The changes of 28 December were tested the same way, with sliders of 8, 12 and 16 bits. A brightness or colour temperature command left both sliders unchanged, where the unpatched library wrote 0 to both. Open and close moved each screen to the physically correct end for the kitchen and for the hall. A device without sliders gets exactly the same packet as before. Not yet tested on the real skylights.
 * The extra line in `__init__.py` and installing via HACS from this repository have not yet been tested on a real installation. After the next restart both skylights should be reachable straight away, without a reload. That will confirm it.
 
 ## How it works
@@ -71,19 +74,23 @@ A flag `_casambi_illumy_patched` makes sure the patch is applied only once, also
 For every device whose mode starts with `EXT/`, that has sliders and no on/off control, the integration creates one cover per slider. The on/off rule keeps the Winsol Lamel out. That device also has sliders, but gets its own entities in `lamel_controls.py`.
 
 * **Reading.** The cover takes the raw bytes of the device and extracts the bits of its own slider. Where those bits are and how long they are comes from the device layout. The code therefore does not need to know the exact width of the sliders and works for any length.
-* **Converting.** The raw value is scaled to 0 to 100. The maximum value of the slider is 100, the minimum is 0. Nothing is reversed.
+* **Converting.** The raw value is scaled to 0 to 100 and then reversed, because on the Illumy the maximum value of a slider is physically closed. The one screen that is wired the other way round is not reversed, see the direction below.
 * **Moving.** The cover converts the requested position back to a raw value and sends it to the skylight with `setControlValue`. That function changes only the bits of that one slider and leaves the rest of the status as it is. Moving one screen therefore changes nothing on the other screen or the lighting.
-* **Open or closed.** Home Assistant calls a cover closed at position 0. That is a Home Assistant convention and says nothing about the screen itself, see the direction below.
+* **Open or closed.** Position 0 is closed and 100 is open, for every screen. The open and close buttons in Home Assistant therefore do what they say.
 * **Unique ID.** Each cover gets the unique ID `{network ID}-unit-{device UUID}-slider-cover-{0 or 1}`. That is the same as the old version from before 4 November. Never change it, or Home Assistant creates new entities and the automations stop working.
 
 ### Direction of the screens
 
 The screens do not all report their position the same way.
 
-* For both blinds and for the hall sunscreen, position 100 is physically closed and position 0 is open.
-* For the kitchen sunscreen it is the other way round. There, position 0 is physically closed and 100 is open. That is a factory fault in that one screen.
+* For both blinds and for the hall sunscreen, the maximum value of the slider is physically closed.
+* For the kitchen sunscreen it is the other way round. There, the maximum value is physically open. That is a factory fault in that one screen.
 
-The integration does not reverse anything. The *Zonwering dakramen* automation therefore controls the two sunscreens in separate steps, with opposite values and three seconds in between, so they do not go over Bluetooth at the same time.
+The integration hides this difference. In `cover.py` the table `_SLIDER_MAX_IS_OPEN` lists the screens whose maximum is open, by device UUID and slider number (0 is the blind, 1 is the sunscreen). Only the kitchen sunscreen is in it. Every other slider is reversed. In Home Assistant all four covers therefore behave the same: 100 is open, 0 is closed.
+
+Until 28 December 2026 nothing was reversed, and the automations used opposite values per screen. Automations written before that date use the old positions and must be changed together with this version.
+
+If a screen is ever replaced and moves the wrong way, add it to or remove it from `_SLIDER_MAX_IS_OPEN`.
 
 ### Files
 
@@ -93,7 +100,7 @@ HACSdakramen/
 │   ├── __init__.py        start of the integration, changed: one line at the bottom
 │   ├── cover.py           covers, changed: library patch and covers for the Illumy
 │   ├── manifest.json      name, owner, link and version changed
-│   ├── light.py           lighting, unchanged
+│   ├── light.py           lighting, unchanged (its packets are corrected by the patch in cover.py)
 │   ├── lamel_controls.py  Winsol Lamel, unchanged
 │   └── ...                other files, unchanged
 ├── hacs.json              name in HACS changed
@@ -101,11 +108,11 @@ HACSdakramen/
 └── UPSTREAM_README.md     original documentation by Superkikim
 ```
 
-**cover.py** starts with the library patch, directly below `_LOGGER`. Below that are `_SLIDER_NAMES` with the names Plissé and Zonwering, `_slider_controls()` which decides which devices get covers, and `_read_bits()` which extracts bits from the raw status. `async_setup_entry` has an extra loop that creates the covers. The class `CasambiSliderCover` is at the bottom. The Winsol code by Superkikim in the same file was not changed.
+**cover.py** starts with the two library patches, directly below `_LOGGER`: one for reading the status and one for the packets of light commands. Below that are `_SLIDER_NAMES` with the names Plissé and Zonwering, `_SLIDER_MAX_IS_OPEN` with the direction of the screens, `_slider_controls()` which decides which devices get covers, and `_read_bits()` and `_write_bits()` which read and write bits in the raw status. `async_setup_entry` has an extra loop that creates the covers. The class `CasambiSliderCover` is at the bottom. The Winsol code by Superkikim in the same file was not changed.
 
 **__init__.py** has `from . import cover as _illumy_patch` as its last line. It really has to be at the bottom. `cover.py` imports `CasambiApi` from `__init__.py`, and higher up in the file that class does not exist yet. The integration would then fail to start.
 
-**manifest.json** has a new name, owner `@ReonSmits`, a link to this repository and version `1.9.0.dev31`. The `domain` is still `casambi_bt` and the library is still `casambi-bt-skk==0.4.0b5.post2`. Keep both as they are.
+**manifest.json** has a new name, owner `@ReonSmits`, a link to this repository and version `1.9.0.dev32`. The `domain` is still `casambi_bt` and the library is still `casambi-bt-skk==0.4.0b5.post2`. Keep both as they are.
 
 All changes in the code can be found by searching for `Illumy`. The full difference with the Superkikim version is shown by:
 
@@ -161,7 +168,7 @@ Within a minute of the restart these six entities must have a state and must not
 
 Then search the log for `casambi`. For each skylight there should be a line starting with `[CASAMBI_UNIT_PROFILE] id=1 name='Illumy DNS'`. The error `negative shift count` must not appear any more.
 
-Finally, set the hall sunscreen to 100. It should physically close.
+Finally, close the hall sunscreen and the kitchen sunscreen in Home Assistant. Both should physically close. Then change the brightness of a skylight. The blind and the sunscreen should stay where they are.
 
 ## Installation details
 
@@ -191,7 +198,7 @@ Only *Zonwering dakramen* was reviewed in detail during the repair. For the othe
 * **Everything `unavailable` and `negative shift count` in the log.** The library patch is not active. Check that `cover.py` contains the word `Illumy` and that the last line of `__init__.py` is the import of `cover`. If not, HACS has installed a different version. Install again using the steps above.
 * **One skylight unreachable, the other works.** Usually Bluetooth. Reload that one network via Settings, Devices and services, Casambi, the network, the three dot menu. Messages like `Failed to connect` or `was not found` in the log point to range or interference. The kitchen has this now and then.
 * **Lighting works, but the covers are missing.** The covers in `cover.py` are missing. Install again.
-* **A screen moves the wrong way.** First check the direction of the screens. The kitchen sunscreen is reversed on purpose. If it is still wrong, change the calculation in `CasambiSliderCover` and then the automations.
+* **A screen moves the wrong way.** See the direction of the screens. Add the screen to `_SLIDER_MAX_IS_OPEN` in `cover.py`, or remove it from that table.
 * **It stops working after a Home Assistant update.** First check in HACS whether the integration was updated or replaced. Then check the first point.
 
 ### Getting back the version from before 4 November

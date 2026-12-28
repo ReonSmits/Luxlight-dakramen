@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Final, cast
 
-from CasambiBt import Unit, UnitControl, UnitControlType
+from CasambiBt import Unit, UnitControl, UnitControlType, UnitState
 
 from homeassistant.components.cover import (
     ATTR_POSITION,
@@ -45,6 +45,39 @@ if not getattr(Unit.setStateFromBytes, "_casambi_illumy_patched", False):
     _safe_set_state_from_bytes._casambi_illumy_patched = True  # type: ignore[attr-defined]
     Unit.setStateFromBytes = _safe_set_state_from_bytes  # type: ignore[method-assign]
 
+# Second library workaround (Illumy DNS dakramen). A light command with a
+# brightness or colour temperature is sent as a full SetState packet, built by
+# Unit.getStateAsBytes(). The library keeps only one slider value per unit and,
+# because of the parse error above, that value is never set. Both SLIDER
+# controls were therefore written with their default (0) on every light
+# command, which made the plissé and the zonwering jump to position 0.
+# We copy the slider bits from the last known raw state into the packet, so a
+# light command leaves both screens where they are.
+_orig_get_state_as_bytes = Unit.getStateAsBytes
+
+
+def _slider_preserving_get_state_as_bytes(self: Unit, state: UnitState) -> bytes:
+    res = _orig_get_state_as_bytes(self, state)
+    sliders = _slider_controls(self)
+    if not sliders:
+        return res
+    raw = self.state.raw_state if self.state is not None else None
+    if raw is None or len(raw) < len(res):
+        _LOGGER.warning(
+            "No known slider positions for unit %s; light command sends defaults",
+            self.name,
+        )
+        return res
+    out = bytearray(res)
+    for ctrl in sliders:
+        _write_bits(out, ctrl.offset, ctrl.length, _read_bits(raw, ctrl.offset, ctrl.length))
+    return bytes(out)
+
+
+if not getattr(Unit.getStateAsBytes, "_casambi_illumy_patched", False):
+    _slider_preserving_get_state_as_bytes._casambi_illumy_patched = True  # type: ignore[attr-defined]
+    Unit.getStateAsBytes = _slider_preserving_get_state_as_bytes  # type: ignore[method-assign]
+
 # Controls that indicate a light fixture rather than a motor-driven blind.
 # An EXT/1ch/Dim unit with any of these is a luminaire (e.g. Occhio Mito), not a cover.
 _LIGHT_CTRL_TYPES: Final[frozenset[UnitControlType]] = frozenset(
@@ -76,6 +109,17 @@ def _is_cover_unit(unit: Unit) -> bool:
 
 _SLIDER_NAMES: Final = ("Plissé", "Zonwering")
 
+# Direction of the screens. Home Assistant expects position 100 = open and
+# 0 = closed. On the Illumy DNS the slider maximum is physically CLOSED, so the
+# position is reversed by default. The screens listed here are wired the other
+# way round from the factory (slider maximum = physically open) and are not
+# reversed. Key: (unit UUID in upper case, slider index; 0 = plissé, 1 = zonwering).
+_SLIDER_MAX_IS_OPEN: Final[frozenset[tuple[str, int]]] = frozenset(
+    {
+        ("1EBC7B8A-79BA-449C-B652-15D22D16597F", 1),  # keuken, zonwering
+    }
+)
+
 
 def _slider_controls(unit: Unit) -> list[UnitControl]:
     """Return the SLIDER controls of an Illumy-style unit, ordered by offset.
@@ -104,6 +148,17 @@ def _read_bits(raw: bytes, offset: int, length: int) -> int:
     num_bytes = (length + bit_offset + 7) // 8
     val = int.from_bytes(raw[byte_offset : byte_offset + num_bytes], "little")
     return (val >> bit_offset) & ((1 << length) - 1)
+
+
+def _write_bits(buf: bytearray, offset: int, length: int, value: int) -> None:
+    """Write `length` bits at bit `offset` into raw state bytes (little-endian)."""
+    byte_offset = offset // 8
+    bit_offset = offset % 8
+    num_bytes = (length + bit_offset + 7) // 8
+    mask = ((1 << length) - 1) << bit_offset
+    cur = int.from_bytes(buf[byte_offset : byte_offset + num_bytes], "little")
+    cur = (cur & ~mask) | ((value << bit_offset) & mask)
+    buf[byte_offset : byte_offset + num_bytes] = cur.to_bytes(num_bytes, "little")
 
 
 async def async_setup_entry(
@@ -193,9 +248,10 @@ class CasambiCover(CasambiUnitEntity, CoverEntity):
 class CasambiSliderCover(CasambiUnitEntity, CoverEntity):
     """Cover for one SLIDER control of an Illumy DNS skylight.
 
-    Position is the slider value scaled linearly to 0-100, without inversion:
-    HA position 100 = slider at its maximum. (Hal and both plissés: 100 is
-    physically closed; keuken zonwering: 0 is physically closed.)
+    Position follows the Home Assistant convention for every screen:
+    100 = physically open, 0 = physically closed. The slider value is scaled
+    linearly to 0-100 and reversed, except for the screens listed in
+    _SLIDER_MAX_IS_OPEN.
     """
 
     def __init__(
@@ -213,6 +269,7 @@ class CasambiSliderCover(CasambiUnitEntity, CoverEntity):
         super().__init__(api, desc, unit)
         self._ctrl = ctrl
         self._max = (1 << ctrl.length) - 1
+        self._reversed = (str(unit.uuid).upper(), index) not in _SLIDER_MAX_IS_OPEN
         self._attr_device_class = CoverDeviceClass.BLIND
         self._attr_supported_features = (
             CoverEntityFeature.OPEN
@@ -222,31 +279,35 @@ class CasambiSliderCover(CasambiUnitEntity, CoverEntity):
 
     @property
     def current_cover_position(self) -> int | None:
-        """Return the slider value as 0-100."""
+        """Return the position (0 = closed, 100 = open)."""
         unit = cast("Unit", self._obj)
         if unit.state is None or unit.state.raw_state is None:
             return None
         raw = _read_bits(unit.state.raw_state, self._ctrl.offset, self._ctrl.length)
-        return round(raw * 100 / self._max)
+        scaled = round(raw * 100 / self._max)
+        return 100 - scaled if self._reversed else scaled
 
     @property
     def is_closed(self) -> bool | None:
-        """Return True at position 0 (HA convention)."""
+        """Return True when the screen is fully closed."""
         pos = self.current_cover_position
         return None if pos is None else pos == 0
 
     async def _set_position(self, position: int) -> None:
         unit = cast("Unit", self._obj)
-        raw = max(0, min(self._max, round(position * self._max / 100)))
+        position = max(0, min(100, position))
+        if self._reversed:
+            position = 100 - position
+        raw = round(position * self._max / 100)
         await self._api.casa.setControlValue(unit, self._ctrl, raw)
         self.async_write_ha_state()
 
     async def async_open_cover(self, **kwargs) -> None:
-        """Move to position 100."""
+        """Open the screen fully."""
         await self._set_position(100)
 
     async def async_close_cover(self, **kwargs) -> None:
-        """Move to position 0."""
+        """Close the screen fully."""
         await self._set_position(0)
 
     async def async_set_cover_position(self, **kwargs) -> None:
